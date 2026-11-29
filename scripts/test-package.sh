@@ -126,3 +126,4 @@ python3 "$fixtures/run.py" "${driver[@]}"
 if [[ -n "${KIYT_REAL_DEV_URL:-}" ]]; then
   python3 "$fixtures/smoke.py" "$1" "${driver[@]}"
 fi
+python3 -B "$fixtures/docs.py" "$1" "$work" "${driver[@]}"

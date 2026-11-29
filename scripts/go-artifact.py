@@ -10,7 +10,7 @@ repo, proxy = (Path(value) for value in sys.argv[1:3])
 module, version = sys.argv[3:5]
 output = proxy / module / "@v"
 output.mkdir(parents=True, exist_ok=True)
-files = ("go.mod", "client.go", "LICENSE")
+files = ("go.mod", "client.go", "README.md", "LICENSE")
 
 (output / f"{version}.mod").write_bytes((repo / "go" / "go.mod").read_bytes())
 (output / f"{version}.info").write_text(

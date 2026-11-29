@@ -1,39 +1,33 @@
-# KIYT SDKs
+# KIYT Official SDKs
 
-Official server-side clients for the KIYT Brain public API.
+Server-side clients for the KIYT Brain public API.
 
-## SDKs
+## Supported languages
 
-| Language | Source | Runtime |
-| --- | --- | --- |
-| Python | [python](python/) | Python 3.10+ |
-| TypeScript | [typescript](typescript/) | Node.js 22.13+ |
-| Go | [go](go/) | Go 1.23+ |
-| Java | [java](java/) | Java 21+ |
-| Ruby | [ruby](ruby/) | Ruby 3.2+ |
-| PHP | [php](php/) | 64-bit PHP 8.3+ with cURL |
-| C# | [dotnet](dotnet/) | .NET 10 |
+| SDK | Minimum runtime |
+| --- | --- |
+| [Python](python/README.md) | Python 3.10 |
+| [TypeScript](typescript/README.md) | Node.js 22.13.0 |
+| [Go](go/README.md) | Go 1.23.0 |
+| [Java](java/README.md) | Java 21 |
+| [Ruby](ruby/README.md) | Ruby 3.2 |
+| [PHP](php/README.md) | 64-bit PHP 8.3 with cURL |
+| [.NET](dotnet/README.md) | .NET 10 |
 
-## Build from source
+## Quick example
 
-```bash
-git clone https://github.com/kiyt-labs/kiyt-sdk.git
-cd kiyt-sdk
-bash scripts/test-package.sh python
+With the Python SDK installed, set `KIYT_API_KEY` in your server environment
+and run this example against a Gateway that supports `API-Version: 2026-11-29`.
+The SDK sends that header automatically.
+
+```python
+from kiyt import KIYT
+
+client = KIYT()
+print(client.auth.check().workspace_id)
 ```
 
-The script builds and installs the SDK in a temporary project, then runs its
-contract tests locally. See [CONTRIBUTING.md](CONTRIBUTING.md) for all seven languages.
-
-## Quick start
-
-From the checkout, run the native cURL example with `KIYT_API_KEY` set in your
-environment. Use a key with `usage:read` to call `/usage`.
-
-```bash
-bash examples/curl/request.sh auth-check
-bash examples/curl/request.sh usage
-```
+The [cURL example](examples/curl/request.sh) uses API version `1`.
 
 ## API reference
 
@@ -42,13 +36,14 @@ bash examples/curl/request.sh usage
 | `GET /auth/check` | Key identity, workspace, and scopes |
 | `GET /usage` | Latest committed key usage. Requires `usage:read`. |
 
-The cURL example calls `https://brain-api.kiyt.io` with `API-Version: 1`.
-The SDKs require a Gateway that accepts `API-Version: 2026-11-29`.
-See [OpenAPI](openapi/kiyt.openapi.yaml) for schemas and errors.
+The default base URL is `https://brain-api.kiyt.io`. See
+[OpenAPI](openapi/kiyt.openapi.yaml) for schemas and error responses.
 
-## Security and license
+## Security
 
-Keep API keys on the server in environment variables or a secret store.
-See [SECURITY.md](SECURITY.md) for vulnerability reporting.
+Create keys in KIYT Console. Store them in a server-side environment variable or
+secret manager. See [SECURITY.md](SECURITY.md) for vulnerability reporting.
+
+## License
 
 [Apache License 2.0](LICENSE)
