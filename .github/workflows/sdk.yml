@@ -95,12 +95,24 @@ jobs:
         with:
           ruby-version: '3.4.13'
       - if: matrix.language == 'php'
-        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
-        with:
-          php-version: '8.3'
-          extensions: curl, zip
-          tools: composer:2.9.5
-          coverage: none
+        name: Set up PHP 8.3 and Composer
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends php8.3-cli php8.3-curl php8.3-mbstring php8.3-zip
+          composer="$RUNNER_TEMP/composer.phar"
+          curl --disable --fail --silent --show-error --location --max-time 30 \
+            https://getcomposer.org/download/2.9.5/composer.phar --output "$composer"
+          printf 'c86ce603fe836bf0861a38c93ac566c8f1e69ac44b2445d9b7a6a17ea2e9972a  %s\n' "$composer" |
+            sha256sum --check --status
+          mkdir -p "$RUNNER_TEMP/sdk-bin"
+          cat > "$RUNNER_TEMP/sdk-bin/composer" <<'BASH'
+          #!/usr/bin/env bash
+          exec php8.3 "$RUNNER_TEMP/composer.phar" "$@"
+          BASH
+          chmod 755 "$RUNNER_TEMP/sdk-bin/composer"
+          printf 'KIYT_PHP_BIN=php8.3\nKIYT_COMPOSER_BIN=%s\n' "$RUNNER_TEMP/sdk-bin/composer" >> "$GITHUB_ENV"
       - if: matrix.language == 'dotnet'
         uses: actions/setup-dotnet@baa11fbfe1d6520db94683bd5c7a3818018e4309 # v5.1.0
         with:
