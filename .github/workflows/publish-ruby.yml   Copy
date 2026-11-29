@@ -1,0 +1,150 @@
+
+name: Publish Ruby SDK
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type kiyt==1.0.0 to publish the audited release'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rubygems-kiyt-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'kiyt==1.0.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      gem_sha256: ${{ steps.digest.outputs.sha256 }}
+
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: e8bd4d8ee69e8d1477ae5f9da98d02ac60ff1b2d
+          persist-credentials: false
+
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        with:
+          python-version: '3.12'
+
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f
+        with:
+          ruby-version: '3.4.13'
+
+      - name: Build and test exact release gem
+        env:
+          KIYT_TEST_ARTIFACT_DIR: ${{ runner.temp }}/kiyt-dist
+        run: bash scripts/test-package.sh ruby
+
+      - name: Record gem digest
+        id: digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          gem="$RUNNER_TEMP/kiyt-dist/kiyt-1.0.0.gem"
+          test -s "$gem"
+          printf 'sha256=%s\n' "$(sha256sum "$gem" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: kiyt-ruby-1.0.0
+          path: ${{ runner.temp }}/kiyt-dist/kiyt-1.0.0.gem
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    environment:
+      name: rubygems
+      url: https://rubygems.org/gems/kiyt/versions/1.0.0
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f
+        with:
+          ruby-version: '3.4.13'
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: kiyt-ruby-1.0.0
+          path: dist
+
+      - name: Verify tested gem digest
+        env:
+          EXPECTED: ${{ needs.build.outputs.gem_sha256 }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED" dist/kiyt-1.0.0.gem | sha256sum -c -
+
+      - name: Configure RubyGems OIDC credentials
+        uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f
+        with:
+          trusted-publisher: 'true'
+          owner: '257109'
+
+      - name: Publish tested gem
+        run: gem push dist/kiyt-1.0.0.gem --host https://rubygems.org
+
+  registry-install:
+    needs: [build, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f
+        with:
+          ruby-version: '3.4.13'
+
+      - name: Verify public release and fresh installation
+        env:
+          EXPECTED: ${{ needs.build.outputs.gem_sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          WORK=$(mktemp -d)
+          trap 'rm -rf -- "$WORK"' EXIT
+          cd "$WORK"
+
+          curl -fsSL \
+            --retry 12 \
+            --retry-delay 10 \
+            --retry-all-errors \
+            --max-time 30 \
+            https://rubygems.org/downloads/kiyt-1.0.0.gem \
+            -o kiyt-1.0.0.gem
+
+          printf '%s  %s\n' "$EXPECTED" kiyt-1.0.0.gem | sha256sum -c -
+
+          echo "RUBYGEMS_REGISTRY_DIGEST=PASS"
+
+          export GEM_HOME="$WORK/gems"
+          export GEM_PATH="$GEM_HOME"
+
+          gem install kiyt \
+            --version 1.0.0 \
+            --clear-sources \
+            --source https://rubygems.org \
+            --no-document
+
+          printf '%s  %s\n' "$EXPECTED" \
+            "$GEM_HOME/cache/kiyt-1.0.0.gem" | sha256sum -c -
+
+          ruby -e '
+            require "kiyt"
+            abort "Version mismatch" unless Gem.loaded_specs["kiyt"].version.to_s == "1.0.0"
+            abort "Client missing" unless defined?(KIYT::Client)
+            puts "RUBYGEMS_FRESH_INSTALL=PASS"
+          '
