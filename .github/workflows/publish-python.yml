@@ -1,0 +1,111 @@
+name: Publish Python SDK
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type kiyt==1.0.0 to publish the audited release'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pypi-kiyt-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'kiyt==1.0.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      wheel_sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: e8bd4d8ee69e8d1477ae5f9da98d02ac60ff1b2d
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        with:
+          python-version: '3.12'
+      - name: Build and test exact release wheel
+        env:
+          KIYT_TEST_ARTIFACT_DIR: ${{ runner.temp }}/kiyt-dist
+        run: bash scripts/test-package.sh python
+      - name: Record wheel digest
+        id: digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          wheel="$RUNNER_TEMP/kiyt-dist/kiyt-1.0.0-py3-none-any.whl"
+          test -f "$wheel"
+          printf 'sha256=%s\n' "$(sha256sum "$wheel" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: kiyt-python-1.0.0
+          path: ${{ runner.temp }}/kiyt-dist/kiyt-1.0.0-py3-none-any.whl
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/kiyt/1.0.0/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: kiyt-python-1.0.0
+          path: dist
+      - name: Verify tested wheel digest
+        env:
+          EXPECTED: ${{ needs.build.outputs.wheel_sha256 }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED" dist/kiyt-1.0.0-py3-none-any.whl | sha256sum -c -
+      - name: Publish to PyPI via OIDC
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
+
+  registry-install:
+    needs: [build, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        with:
+          python-version: '3.12'
+      - name: Verify public release and clean installation
+        env:
+          EXPECTED: ${{ needs.build.outputs.wheel_sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, time, urllib.request, urllib.error
+          url = "https://pypi.org/pypi/kiyt/1.0.0/json"
+          for attempt in range(12):
+              try:
+                  with urllib.request.urlopen(url, timeout=15) as response:
+                      data = json.load(response)
+                  break
+              except (urllib.error.URLError, TimeoutError):
+                  if attempt == 11:
+                      raise
+                  time.sleep(10)
+          assert data["info"]["version"] == "1.0.0"
+          assert any(
+              f["filename"] == "kiyt-1.0.0-py3-none-any.whl"
+              and f["digests"]["sha256"] == os.environ["EXPECTED"]
+              for f in data["urls"]
+          ), "Registry wheel digest mismatch"
+          print("PYPI_REGISTRY_DIGEST=PASS")
+          PY
+          python -m venv "$RUNNER_TEMP/registry-client"
+          printf 'kiyt==1.0.0 --hash=sha256:%s\n' "$EXPECTED" > "$RUNNER_TEMP/kiyt-requirements.txt"
+          "$RUNNER_TEMP/registry-client/bin/python" -m pip --isolated install --no-cache-dir --no-deps --require-hashes --index-url https://pypi.org/simple -r "$RUNNER_TEMP/kiyt-requirements.txt"
+          "$RUNNER_TEMP/registry-client/bin/python" -c 'from importlib.metadata import version; from kiyt import KIYT; assert version("kiyt") == "1.0.0"; print("PYPI_FRESH_INSTALL=PASS")'
