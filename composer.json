@@ -1,0 +1,10 @@
+{
+  "name": "kiyt/sdk",
+  "description": "Official KIYT Brain API client for PHP",
+  "type": "library",
+  "license": "Apache-2.0",
+  "require": {"php": ">=8.3", "php-64bit": "*", "ext-curl": "*"},
+  "autoload": {"classmap": ["php/src/"]},
+  "archive": {"exclude": ["/.github", "/docs", "/dotnet", "/examples", "/go", "/java", "/openapi", "/python", "/ruby", "/scripts", "/tests", "/typescript"]},
+  "support": {"source": "https://github.com/kiyt-labs/kiyt-sdk"}
+}

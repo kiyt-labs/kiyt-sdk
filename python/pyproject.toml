@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools==80.9.0", "wheel==0.45.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kiyt"
+version = "1.0.0"
+description = "Official KIYT Brain API client"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+
+[project.urls]
+Repository = "https://github.com/kiyt-labs/kiyt-sdk"
+
+[tool.setuptools.package-data]
+kiyt = ["py.typed"]

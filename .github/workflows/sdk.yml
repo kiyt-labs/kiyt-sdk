@@ -1,0 +1,113 @@
+name: SDK packages
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*', 'python/v*', 'typescript/v*', 'go/v*', 'java/v*', 'ruby/v*', 'dotnet/v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      languages: ${{ steps.matrix.outputs.languages }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: matrix
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            matrix=$(python3 scripts/sdk-matrix.py --tag "$GITHUB_REF_NAME")
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ||
+                  ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ||
+                  ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] ||
+                ! git cat-file -e "$BASE_SHA^{commit}"; then
+            matrix=$(python3 scripts/sdk-matrix.py --all)
+          else
+            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+              BASE_SHA=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+            fi
+            matrix=$(git diff --name-only --no-renames -z "$BASE_SHA" "$HEAD_SHA" |
+              python3 scripts/sdk-matrix.py --stdin)
+          fi
+          printf 'languages=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+      - name: Check public contract and secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/contract-env"
+          "$RUNNER_TEMP/contract-env/bin/pip" --disable-pip-version-check install openapi-spec-validator==0.7.2
+          "$RUNNER_TEMP/contract-env/bin/python" scripts/verify-source.py
+          scanner="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl --disable --fail --silent --show-error --location --max-time 45 \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+            --output "$scanner"
+          printf '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  %s\n' "$scanner" |
+            sha256sum --check --status
+          tar -xzf "$scanner" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git . --redact=100 --no-banner
+
+  package:
+    needs: changes
+    if: needs.changes.outputs.languages != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(needs.changes.outputs.languages) }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: '3.12'
+      - if: matrix.language == 'typescript'
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - if: matrix.language == 'go'
+        uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - if: matrix.language == 'java'
+        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          distribution: temurin
+          java-version: '21.0.13'
+      - if: matrix.language == 'ruby'
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1
+        with:
+          ruby-version: '3.4.13'
+      - if: matrix.language == 'php'
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.3'
+          extensions: curl, zip
+          tools: composer:2.9.5
+          coverage: none
+      - if: matrix.language == 'dotnet'
+        uses: actions/setup-dotnet@baa11fbfe1d6520db94683bd5c7a3818018e4309 # v5.1.0
+        with:
+          dotnet-version: '10.0.404'
+      - if: matrix.language == 'typescript'
+        working-directory: typescript
+        run: npm audit --package-lock-only --ignore-scripts
+      - env:
+          SDK_LANGUAGE: ${{ matrix.language }}
+        run: bash scripts/test-package.sh "$SDK_LANGUAGE"

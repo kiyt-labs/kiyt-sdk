@@ -1,0 +1,14 @@
+{
+  "requestId": "0195dadb-2330-7a51-905e-f2c5e05a20db",
+  "auth": {
+    "keyId": "2393abbf-3729-4e26-a037-d694d2c55a0f",
+    "workspaceId": "f32c1498-8e78-453c-bae8-27d78ee29b78",
+    "kind": "integration",
+    "scopes": ["usage:read"]
+  },
+  "usage": {
+    "keyId": "2393abbf-3729-4e26-a037-d694d2c55a0f",
+    "requests": 9223372036854775807,
+    "as_of": "2026-11-20T10:12:00.123456Z"
+  }
+}

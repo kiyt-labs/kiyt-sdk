@@ -1,0 +1,12 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>test.kiyt</groupId><artifactId>contract-driver</artifactId><version>1</version>
+  <properties><maven.compiler.release>21</maven.compiler.release></properties>
+  <dependencies>
+    <dependency><groupId>io.kiyt</groupId><artifactId>kiyt-java</artifactId><version>1.0.0</version></dependency>
+  </dependencies>
+  <build><plugins>
+    <plugin><artifactId>maven-compiler-plugin</artifactId><version>3.14.1</version></plugin>
+    <plugin><artifactId>maven-dependency-plugin</artifactId><version>3.9.0</version></plugin>
+  </plugins></build>
+</project>
